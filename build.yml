@@ -1,0 +1,67 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Criar o projeto Android
+        run: |
+          flutter create --platforms=android --project-name series_app app
+          cp lib/*.dart app/lib/
+          rm -rf app/test
+
+      - name: Instalar os pacotes
+        working-directory: app
+        run: |
+          flutter pub add dio path_provider \
+            ffmpeg_kit_flutter_new:^6.0.0 \
+            flutter_foreground_task:^11.0.3 \
+            media_kit:^1.2.6 media_kit_video media_kit_libs_video
+
+      - name: Permissões do Android
+        working-directory: app
+        run: |
+          python3 - <<'EOF'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          names = ['INTERNET', 'FOREGROUND_SERVICE',
+                   'FOREGROUND_SERVICE_DATA_SYNC', 'POST_NOTIFICATIONS',
+                   'WAKE_LOCK']
+          perms = ''.join(
+              f'    <uses-permission android:name="android.permission.{n}"/>\n'
+              for n in names)
+          service = (
+              '    <service\n'
+              '            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"\n'
+              '            android:foregroundServiceType="dataSync"\n'
+              '            android:exported="false"/>\n'
+              '    ')
+          s = s.replace('    <application', perms + '    <application', 1)
+          s = s.replace('</application>', service + '</application>', 1)
+          open(p, 'w').write(s)
+          EOF
+
+      - name: Compilar
+        working-directory: app
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: series-app-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
